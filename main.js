@@ -30,6 +30,7 @@ app.event('message', async ({ event, slackclient, logger }) => {
         if (lastsent != event.user) { coolvarname = `**[${username.user.profile.display_name}]**　|　`}
         lastsent = event.user
         var text = coolvarname + event.text
+        text = text.replace('<@' + event.user + '>', '@' + username.user.profile.display_name)
         client.sendMessage(process.env.NOVARUM_CHANNEL, text.replace('@everyone','@/everyone'))
     }
 });
@@ -37,6 +38,7 @@ app.event('message', async ({ event, slackclient, logger }) => {
 client.on('messageCreate', async (message) => {
     try {
         if (message.data.author.isBot == true) return
+        if (message.data.channelId != process.env.NOVARUM_CHANNEL) return
         await app.client.chat.postMessage({
             channel: process.env.SLACK_CHANNEL,
             markdown_text: message.content.replace('<!channel>', '@/channel').replace('<!channel|channel>', '@/channel').replace('@channel', '@/channel'),
