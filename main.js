@@ -40,7 +40,13 @@ app.event('message', async ({ event, slackclient, logger }) => {
         var text = coolvarname + event.text
         text = text.replace('<@' + event.user + '>', '@' + username.user.profile.display_name)
         const replytothing = await getNovarumid(event.thread_ts)
-        client.sendMessage(process.env.NOVARUM_CHANNEL, text.replace('@everyone','@/everyone'), replytothing)
+        var response = null
+        if (replytothing == null) {
+            response = await client.sendMessage(process.env.NOVARUM_CHANNEL, text.replace('@everyone','@/everyone'))
+        } else {
+            response = await client.sendMessage(process.env.NOVARUM_CHANNEL, text.replace('@everyone','@/everyone'), replytothing)
+        }
+        addreply(event.ts, response.data.id)
     }
 });
 
@@ -50,18 +56,16 @@ client.on('messageCreate', async (message) => {
         if (message.data.channelId != process.env.NOVARUM_CHANNEL) return
         const pleasework = await getSlackts(message.data.replyTo)
         var final = pleasework
-        console.log(final)
-        setTimeout(() => {
-            app.client.chat.postMessage({
-                thread_ts: final,
-                channel: process.env.SLACK_CHANNEL,
-                markdown_text: message.content.replace('<!channel>', '@/channel').replace('<!channel|channel>', '@/channel').replace('@channel', '@/channel'),
-                username: message.author.data.displayName + ' (novarum)',
-                icon_url: message.author.data.avatarUrl,
-                reply_broadcast: true
-            })
-        }, 1000);
+        const response = await app.client.chat.postMessage({
+            thread_ts: final,
+            channel: process.env.SLACK_CHANNEL,
+            markdown_text: message.content.replace('<!channel>', '@/channel').replace('<!channel|channel>', '@/channel').replace('@channel', '@/channel'),
+            username: message.author.data.displayName + ' (novarum)',
+            icon_url: message.author.data.avatarUrl,
+            reply_broadcast: true
+        })
         lastsent = null
+        addreply(response.ts, message.data.id)
     } catch (error) {
         console.error(error)
     }
@@ -91,6 +95,12 @@ async function getNovarumid(ts) {
             }
         );
     });
+}
+
+async function addreply(ts, msgid) {
+    repliesDB.run(`INSERT INTO 'replies' ('novarummsgid', 'slackts') VALUES (?, ?)`, [msgid, ts], (err) => {
+        if (err) console.error(err);
+    })
 }
 
 await client.login();
