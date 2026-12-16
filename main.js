@@ -71,6 +71,19 @@ client.on('messageCreate', async (message) => {
     }
 });
 
+client.on('messageUpdate', async (message) => {
+    try {
+        const slackMessage = await getSlackts(message.data.id)
+        const response = await app.client.chat.update({
+            ts: slackMessage,
+            channel: process.env.SLACK_CHANNEL,
+            markdown_text: message.content.replace('<!channel>', '@/channel').replace('<!channel|channel>', '@/channel').replace('@channel', '@/channel'),
+        })
+    } catch (error) {
+        console.error(error)
+    }
+})
+
 async function getSlackts(msgid) {
     return new Promise((resolve, reject) => {
         repliesDB.get(
@@ -103,7 +116,7 @@ async function addreply(ts, msgid) {
     })
 }
 
-await client.login();
+client.login();
 console.log(`Logged in as ${client.user.tag}`);
 
 (async () => {
