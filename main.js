@@ -26,13 +26,15 @@ const app = new App({
 });
 
 var lastsent = null
+var botswitcheroo = false
 
 async function getSlackDisplayname(userID) {
     return app.client.users.info({user:userID})
 }
 
 app.event('message', async ({ event, slackclient, logger }) => {
-    if (event.channel == process.env.SLACK_CHANNEL) {
+    if (event.channel != process.env.SLACK_CHANNEL) return;
+    if (event.subtype == null || (event.subtype == "slackbot_response")) {
         const username = await getSlackDisplayname(event.user)
         var coolvarname = ''
         if (lastsent != event.user) { coolvarname = `**[${username.user.profile.display_name}]**　|　`}
@@ -46,7 +48,26 @@ app.event('message', async ({ event, slackclient, logger }) => {
         } else {
             response = await client.sendMessage(process.env.NOVARUM_CHANNEL, text.replace('@everyone','@/everyone'), replytothing)
         }
-        addreply(event.ts, response.data.id)
+        var starting = null
+        if (coolvarname.startsWith('**[')) { starting = 1 } else if (coolvarname == '') { starting = 0 }
+        addreply(event.ts, response.data.id, starting)
+    } else if (event.subtype == "message_changed") {
+        const msgid = await getNovarumid(event.message.ts)
+        const starting = await isStarting(msgid)
+        var anothercoolvarname = ''
+        if (starting == 1 || starting == null) {
+            const username = await getSlackDisplayname(event.message.user)
+            anothercoolvarname = `**[${username.user.profile.display_name}]**　|　`
+        }
+        await client.rest.editMessage(process.env.NOVARUM_CHANNEL, msgid, { content: anothercoolvarname + event.message.text.replace('@everyone','@/everyone')})
+    } else if (event.subtype == "message_deleted") {
+        const msgid = await getNovarumid(event.deleted_ts)
+        await client.rest.deleteMessage(process.env.NOVARUM_CHANNEL, msgid)
+        lastsent = null
+        botswitcheroo = true
+        setTimeout(() => {
+            botswitcheroo = false
+        }, 5000);
     }
 });
 
@@ -65,7 +86,7 @@ client.on('messageCreate', async (message) => {
             reply_broadcast: true
         })
         lastsent = null
-        addreply(response.ts, message.data.id)
+        addreply(response.ts, message.data.id, null)
     } catch (error) {
         console.error(error)
     }
@@ -73,11 +94,25 @@ client.on('messageCreate', async (message) => {
 
 client.on('messageUpdate', async (message) => {
     try {
+        if (message.author.bot) return;
         const slackMessage = await getSlackts(message.data.id)
         const response = await app.client.chat.update({
             ts: slackMessage,
             channel: process.env.SLACK_CHANNEL,
-            markdown_text: message.content.replace('<!channel>', '@/channel').replace('<!channel|channel>', '@/channel').replace('@channel', '@/channel'),
+            markdown_text: message.content.replace('<!channel>', '@/channel').replace('<!channel|channel>', '@/channel').replace('@channel', '@/channel') + ' *(edited)*',
+        })
+    } catch (error) {
+        console.error(error)
+    }
+})
+
+client.on('messageDelete', async (message) => {
+    try {
+        if (botswitcheroo) return;
+        const slackMessage = await getSlackts(message.id)
+        const response = await app.client.chat.delete({
+            ts: slackMessage,
+            channel: process.env.SLACK_CHANNEL,
         })
     } catch (error) {
         console.error(error)
@@ -110,13 +145,26 @@ async function getNovarumid(ts) {
     });
 }
 
-async function addreply(ts, msgid) {
-    repliesDB.run(`INSERT INTO 'replies' ('novarummsgid', 'slackts') VALUES (?, ?)`, [msgid, ts], (err) => {
+async function isStarting(msgid) {
+    return new Promise((resolve, reject) => {
+        repliesDB.get(
+            'SELECT starting FROM replies WHERE novarummsgid = ?',
+            [msgid],
+            (err, row) => {
+                if (err) return reject(err);
+                resolve(row ? row.starting : null);
+            }
+        );
+    });
+}
+
+async function addreply(ts, msgid, starting) {
+    repliesDB.run(`INSERT INTO 'replies' ('novarummsgid', 'slackts', 'starting') VALUES (?, ?, ?)`, [msgid, ts, starting], (err) => {
         if (err) console.error(err);
     })
 }
 
-client.login();
+await client.login();
 console.log(`Logged in as ${client.user.tag}`);
 
 (async () => {
